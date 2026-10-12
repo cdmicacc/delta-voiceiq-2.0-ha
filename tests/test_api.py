@@ -297,6 +297,40 @@ async def test_post_json_without_ret_code_succeeds():
 
 
 @pytest.mark.asyncio
+async def test_post_success_true_succeeds():
+    with aioresponses() as mocked:
+        mocked.post(DISPENSE_URL, status=200, payload={"success": True, "message": ""})
+        async with aiohttp.ClientSession() as session:
+            client = DeltaVoiceIQClient(session, access_token="tok")
+            await client.dispense("AABBCCDDEEFF", 237.0)
+
+
+@pytest.mark.asyncio
+async def test_post_success_false_raises_cannot_connect(caplog):
+    with aioresponses() as mocked:
+        mocked.post(DISPENSE_URL, status=200, payload={"success": False, "message": "Device offline"})
+        async with aiohttp.ClientSession() as session:
+            client = DeltaVoiceIQClient(session, access_token="tok")
+            with caplog.at_level(logging.WARNING), pytest.raises(CannotConnect) as exc_info:
+                await client.dispense("AABBCCDDEEFF", 237.0)
+
+    assert str(exc_info.value) == "Delta rejected Dispense: Device offline"
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("Device offline" in r.getMessage() and "/api/device/v2/Dispense" in r.getMessage() for r in warnings)
+
+
+@pytest.mark.asyncio
+async def test_post_success_false_empty_message_raises_cannot_connect():
+    with aioresponses() as mocked:
+        mocked.post(DISPENSE_URL, status=200, payload={"success": False, "message": ""})
+        async with aiohttp.ClientSession() as session:
+            client = DeltaVoiceIQClient(session, access_token="tok")
+            with pytest.raises(CannotConnect) as exc_info:
+                await client.dispense("AABBCCDDEEFF", 237.0)
+
+    assert str(exc_info.value) == "Delta rejected Dispense: no message"
+
+@pytest.mark.asyncio
 async def test_post_non_2xx_raises_cannot_connect():
     with aioresponses() as mocked:
         mocked.post(DISPENSE_URL, status=500, body="boom")

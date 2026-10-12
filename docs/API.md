@@ -1,11 +1,16 @@
 # Delta VoiceIQ API Reference
 
 Command endpoints (ToggleWater, Dispense, HandWashMode) are sent through
-`DeltaVoiceIQClient._post()`. A 2xx response whose body is a JSON object with a
-`retCode` other than `0` is treated as a failure: it is logged at WARNING and
-raised as `CannotConnect` (`"Delta rejected <Command>: <retMessage> (retCode <n>)"`).
-An empty body, a non-JSON body, or JSON without `retCode` on a 2xx is treated as
-success. Every response's status and body (truncated to 300 chars) is logged at DEBUG.
+`DeltaVoiceIQClient._post()`. A 2xx response is treated as a failure when its
+body is a JSON object with either:
+
+- a `retCode` other than `0` — raised as `CannotConnect`
+  (`"Delta rejected <Command>: <retMessage> (retCode <n>)"`), or
+- `"success": false` — raised as `CannotConnect`
+  (`"Delta rejected <Command>: <message>"`, or `no message` when `message` is empty).
+
+Both are logged at WARNING. An empty body, a non-JSON body, or JSON with neither
+key on a 2xx is treated as success. Every response's status and body (truncated to 300 chars) is logged at DEBUG.
 
 ## ToggleWater (v3)
 
@@ -25,7 +30,8 @@ Dispenses specific amount in milliliters. Auto-shutoff at 4 minutes (~7.2 gal ma
 POST /api/device/v2/Dispense?macAddress=MAC&milliliters=946
 ```
 
-Response: not yet captured.
+Response: `{"success": bool, "message": str}` (observed 2026-10-12 as
+`{"success": true, "message": ""}`). Does not use the `retCode` envelope.
 
 ## UsageReport (v2)
 

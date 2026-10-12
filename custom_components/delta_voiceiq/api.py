@@ -231,20 +231,25 @@ class DeltaVoiceIQClient:
         except aiohttp.ClientError as err:
             raise CannotConnect(f"Network error calling {path}") from err
 
-        # Delta wraps results in {"retCode": ..., "retMessage": ...}; a 2xx can
-        # still carry a failed command. Bodies without retCode are treated as success.
+        # Delta reports results as {"retCode": ..., "retMessage": ...} (ToggleWater)
+        # or {"success": bool, "message": ...} (Dispense); a 2xx can still carry a
+        # failed command. Bodies with neither key are treated as success.
         try:
             data = json.loads(body)
         except ValueError:
             return
-        if not isinstance(data, dict) or "retCode" not in data:
+        if not isinstance(data, dict):
             return
-        ret_code = data["retCode"]
-        if ret_code != 0:
+        command = path.rsplit("/", 1)[-1]
+        if "retCode" in data and data["retCode"] != 0:
+            ret_code = data["retCode"]
             ret_message = data.get("retMessage")
             _LOGGER.warning("Delta rejected %s: retCode=%s retMessage=%s", path, ret_code, ret_message)
-            command = path.rsplit("/", 1)[-1]
             raise CannotConnect(f"Delta rejected {command}: {ret_message} (retCode {ret_code})")
+        if data.get("success") is False:
+            message = data.get("message") or "no message"
+            _LOGGER.warning("Delta rejected %s: success=false message=%s", path, message)
+            raise CannotConnect(f"Delta rejected {command}: {message}")
 
 
 _ML_PER_UNIT = {
