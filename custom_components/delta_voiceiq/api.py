@@ -219,16 +219,32 @@ class DeltaVoiceIQClient:
             if json_body is not None:
                 kwargs["json"] = json_body
             async with self._session.post(f"{BASE_URL}{path}", **kwargs) as resp:
+                body = await resp.text(errors="replace")
+                _LOGGER.debug("HTTP %d from %s: %.300s", resp.status, path, body)
                 if resp.status == 401:
                     raise AuthExpired(f"{path} rejected the access token")
                 if not resp.ok:
-                    body = await resp.text()
                     _LOGGER.warning("HTTP %d from %s: %.300s", resp.status, path, body)
                 resp.raise_for_status()
         except aiohttp.ClientResponseError as err:
             raise CannotConnect(f"HTTP {err.status} from {path}") from err
         except aiohttp.ClientError as err:
             raise CannotConnect(f"Network error calling {path}") from err
+
+        # Delta wraps results in {"retCode": ..., "retMessage": ...}; a 2xx can
+        # still carry a failed command. Bodies without retCode are treated as success.
+        try:
+            data = json.loads(body)
+        except ValueError:
+            return
+        if not isinstance(data, dict) or "retCode" not in data:
+            return
+        ret_code = data["retCode"]
+        if ret_code != 0:
+            ret_message = data.get("retMessage")
+            _LOGGER.warning("Delta rejected %s: retCode=%s retMessage=%s", path, ret_code, ret_message)
+            command = path.rsplit("/", 1)[-1]
+            raise CannotConnect(f"Delta rejected {command}: {ret_message} (retCode {ret_code})")
 
 
 _ML_PER_UNIT = {

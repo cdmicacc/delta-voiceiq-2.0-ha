@@ -1,10 +1,12 @@
 """Tests for the DeltaFaucetValve entity."""
 from unittest.mock import AsyncMock, MagicMock
 
+import aiohttp
 import pytest
+from aioresponses import aioresponses
 from homeassistant.exceptions import HomeAssistantError
 
-from custom_components.delta_voiceiq.api import AuthExpired, CannotConnect
+from custom_components.delta_voiceiq.api import AuthExpired, CannotConnect, DeltaVoiceIQClient
 from custom_components.delta_voiceiq.const import CONF_DEVICE_NAME, CONF_MAC_ADDRESS
 from custom_components.delta_voiceiq.valve import DeltaFaucetValve
 
@@ -109,6 +111,26 @@ async def test_async_dispense_auth_expired_starts_reauth():
 
     entry.async_start_reauth.assert_called_once_with(valve.hass)
 
+
+
+@pytest.mark.asyncio
+async def test_async_dispense_rejected_by_delta_raises_home_assistant_error():
+    with aioresponses() as mocked:
+        mocked.post(
+            "https://device.deltafaucet.com/api/device/v2/Dispense?macAddress=AABBCCDDEEFF&milliliters=237",
+            status=200,
+            payload={"retCode": 3, "retMessage": "Device offline"},
+        )
+        async with aiohttp.ClientSession() as session:
+            client = DeltaVoiceIQClient(session, access_token="tok")
+            entry = _make_entry(client)
+            valve = DeltaFaucetValve(entry)
+            valve.hass = MagicMock()
+
+            with pytest.raises(HomeAssistantError, match="Device offline"):
+                await valve.async_dispense(amount=237)
+
+    entry.async_start_reauth.assert_not_called()
 
 @pytest.mark.asyncio
 async def test_async_hand_wash_calls_client():
